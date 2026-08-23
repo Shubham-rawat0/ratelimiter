@@ -6,15 +6,15 @@ import (
 	"github.com/Shubham-rawat0/ratelimiter/controllers"
 )
 
-type Handler struct{
-
+type Handler struct {
+	userController controllers.UserController
 }
 
-func Newhandler() *Handler{
-	return &Handler{}
+func NewHandler() *Handler {
+	return &Handler{userController: controllers.NewUserController()}
 }
 
-func (h *Handler) registerRoutes(mux *http.ServeMux){
-	mux.HandleFunc("POST /user",ipLimiter(http.HandlerFunc(controllers.CreateUser)))
-	mux.HandleFunc("GET /user",Middleware(http.HandlerFunc(controllers.GetUser)))
+func (h *Handler) registerRoutes(mux *http.ServeMux) {
+	mux.Handle("POST /user", ipLimiter(http.HandlerFunc(h.userController.CreateUser)))
+	mux.Handle("GET /user", Middleware(http.HandlerFunc(h.userController.GetUser)))
 }

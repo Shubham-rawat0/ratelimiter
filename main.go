@@ -10,12 +10,12 @@ import (
 	"github.com/joho/godotenv"
 )
 
-
-func main(){
+func main() {
 	err := godotenv.Load()
 	if err != nil {
 		log.Fatal("Error loading .env file")
 	}
+
 	database.ConnectDB()
 	defer database.DB.Close(context.Background())
 
@@ -26,14 +26,15 @@ func main(){
 
 	defer database.RedisDB.Close()
 
-	handler:=Newhandler()
-	router:=http.NewServeMux()
+	handler := NewHandler()
+	router := http.NewServeMux()
 	handler.registerRoutes(router)
-	
-	server:=&http.Server{
+
+	server := &http.Server{
 		Handler: router,
-		Addr: ":8080",
+		Addr:    ":8080",
 	}
+	
 	fmt.Println("server starting at port 8080")
 	log.Fatal(server.ListenAndServe())
 }

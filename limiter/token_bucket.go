@@ -22,10 +22,10 @@ const (
 var ErrRateLimitExceeded = errors.New("rate limit exceeded; try again later")
 
 func RateLimiter(identifier string) (bool, error) {
-	userLock:=getUserLock(identifier)
+	userLock := getUserLock(identifier)
 	userLock.Lock()
 	defer userLock.Unlock()
-	
+
 	token, lastUpdated, err := GetUser(identifier)
 
 	if errors.Is(err, redis.Nil) {

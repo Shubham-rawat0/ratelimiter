@@ -3,7 +3,6 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 
 	models "github.com/Shubham-rawat0/ratelimiter/Models"
@@ -19,15 +18,26 @@ type CreateRequestBody struct {
 	Email string `json:"email"`
 }
 
-func CreateUser(w http.ResponseWriter, r *http.Request) {
+type UserController interface {
+	CreateUser(http.ResponseWriter, *http.Request)
+	GetUser(http.ResponseWriter, *http.Request)
+}
+
+type userController struct{}
+
+func NewUserController() UserController {
+	return &userController{}
+}
+
+func (c *userController) CreateUser(w http.ResponseWriter, r *http.Request) {
 	body := &CreateRequestBody{}
 
 	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
-		utils.RespondWithError(
-			w,
-			errors.New("wrong body"),
-			http.StatusBadRequest,
-		)
+		utils.RespondWithError(w, errors.New("invalid request body"), http.StatusBadRequest)
+		return
+	}
+	if body.Name == "" || body.Email == "" {
+		utils.RespondWithError(w, errors.New("name and email are required"), http.StatusBadRequest)
 		return
 	}
 
@@ -37,18 +47,14 @@ func CreateUser(w http.ResponseWriter, r *http.Request) {
 		Email:  body.Email,
 	}
 
-	existingUser, err:=queries.GetUserByEmail(r.Context(),user)
+	_, err := queries.GetUserByEmail(r.Context(), user)
 
 	if err == nil {
-		utils.RespondWithError(
-			w,
-			fmt.Errorf("user with email %s already exists",existingUser),
-			http.StatusConflict,
-		)
+		utils.RespondWithError(w, errors.New("user with email already exists"), http.StatusConflict)
 		return
 	}
 
-	if err != pgx.ErrNoRows {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		utils.RespondWithError(
 			w,
 			err,
@@ -57,24 +63,37 @@ func CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user.Token=utils.GenerateToken(user.UserID)
+	user.Token = utils.GenerateToken(user.UserID)
 
 	user, err = queries.CreateUser(r.Context(), user)
 	if err != nil {
 		utils.RespondWithError(w, err, http.StatusInternalServerError)
 		return
 	}
-	limiter.UpdateUserToken(user.UserID.String(),limiter.MAX_TOKENS)
-	utils.RespondWithJson(w, http.StatusCreated, user)
+	if err := limiter.UpdateUserToken(user.UserID.String(), limiter.MAX_TOKENS); err != nil {
+		utils.RespondWithError(w, errors.New("failed to initialize rate limit"), http.StatusInternalServerError)
+		return
+	}
+
+	utils.RespondWithJSON(w, http.StatusCreated, user)
 }
 
-func GetUser(w http.ResponseWriter, r *http.Request) {
-	userId:=r.Context().Value("userId").(uuid.UUID)
-	user, err := queries.GetUserByID(r.Context(), userId)
-	if err != nil {
-	utils.RespondWithError(w, err, http.StatusInternalServerError)
-	return
+func (c *userController) GetUser(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(utils.UserIDContextKey{}).(uuid.UUID)
+	if !ok {
+		utils.RespondWithError(w, errors.New("unauthorized"), http.StatusUnauthorized)
+		return
 	}
-	fmt.Println("returnning user",user)
-	utils.RespondWithJson(w, http.StatusCreated, user) 
+
+	user, err := queries.GetUserByID(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.RespondWithError(w, errors.New("user not found"), http.StatusNotFound)
+			return
+		}
+		utils.RespondWithError(w, err, http.StatusInternalServerError)
+		return
+	}
+
+	utils.RespondWithJSON(w, http.StatusOK, user)
 }

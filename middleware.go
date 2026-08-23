@@ -25,7 +25,7 @@ func Middleware(next http.Handler) http.HandlerFunc {
 			return
 		}
 
-		token := strings.Split(authToken, " ")
+		token := strings.Fields(authToken)
 
 		if len(token) != 2 || token[0] != "Bearer" || token[1] == "" {
 			utils.RespondWithError(
@@ -46,60 +46,48 @@ func Middleware(next http.Handler) http.HandlerFunc {
 			return
 		}
 
-		ctx := context.WithValue(r.Context(), "userId", userID)
+		ctx := context.WithValue(r.Context(), utils.UserIDContextKey{}, userID)
 
 		r = r.WithContext(ctx)
 
-		avail, err := limiter.RateLimiter(userID.String())
-		if !avail {
+		rateLimit(next, func(*http.Request) (string, error) {
+			return userID.String(), nil
+		})(w, r)
+	})
+}
+
+func ipLimiter(next http.Handler) http.HandlerFunc {
+	return rateLimit(next, func(r *http.Request) (string, error) {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			return "", errors.New("couldn't obtain client IP")
+		}
+		return ip, nil
+	})
+}
+
+func rateLimit(next http.Handler, identifier func(*http.Request) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		key, err := identifier(r)
+		if err != nil {
+			utils.RespondWithError(w, err, http.StatusInternalServerError)
+			return
+		}
+
+		available, err := limiter.RateLimiter(key)
+		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, limiter.ErrRateLimitExceeded) {
 				status = http.StatusTooManyRequests
-			} else if err == nil {
-				err = errors.New("rate limiter unavailable")
 			}
 			utils.RespondWithError(w, err, status)
 			return
 		}
-
-		next.ServeHTTP(w, r)
-	})
-}
-
-
-func ipLimiter(next http.Handler) http.HandlerFunc {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-
-		ip, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			utils.RespondWithError(
-				w,
-				errors.New("couldn't obtain ip"),
-				http.StatusInternalServerError,
-			)
-			return
-		}
-
-		avail, err := limiter.RateLimiter(ip)
-
-		if err != nil {
-			utils.RespondWithError(
-				w,
-				err,
-				http.StatusInternalServerError,
-			)
-			return
-		}
-
-		if !avail {
-			utils.RespondWithError(
-				w,
-				limiter.ErrRateLimitExceeded,
-				http.StatusTooManyRequests,
-			)
+		if !available {
+			utils.RespondWithError(w, limiter.ErrRateLimitExceeded, http.StatusTooManyRequests)
 			return
 		}
 
 		next.ServeHTTP(w, r)
-	})
+	}
 }
