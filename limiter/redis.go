@@ -2,7 +2,6 @@ package limiter
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -24,8 +23,6 @@ func UpdateUserToken(userId string, token float64) error {
 	pipe.Expire(ctx, "rate_limit:"+userId, time.Hour)
 
 	_, err := pipe.Exec(ctx)
-	fmt.Printf("user %s has %v token last updated at %v", userId, token, time.Now())
-
 	return err
 }
 
